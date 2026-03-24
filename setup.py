@@ -50,22 +50,36 @@ def get_cuda_bare_metal_version(cuda_dir):
     return raw_output, bare_metal_major, bare_metal_minor
 
 
-compute_capabilities = set(
-    [
-        (3, 7),  # K80, e.g.
-        (5, 2),  # Titan X
-        (6, 1),  # GeForce 1000-series
-    ]
+def parse_torch_cuda_arch_list(raw_arch_list):
+    compute_capabilities = set()
+    for entry in raw_arch_list.replace(" ", "").split(";"):
+        if not entry:
+            continue
+        entry = entry.removesuffix("+PTX")
+        major_minor = entry.split(".")
+        if len(major_minor) != 2:
+            continue
+        major, minor = major_minor
+        if major.isdigit() and minor.isdigit():
+            compute_capabilities.add((int(major), int(minor)))
+    return compute_capabilities
+
+
+compute_capabilities = parse_torch_cuda_arch_list(
+    os.environ.get("TORCH_CUDA_ARCH_LIST", "")
 )
-
-compute_capabilities.add((7, 0))
-_, bare_metal_major, _ = get_cuda_bare_metal_version(CUDA_HOME)
-if int(bare_metal_major) >= 11:
-    compute_capabilities.add((8, 0))
-
-compute_capability, _ = get_nvidia_cc()
-if compute_capability is not None:
-    compute_capabilities = set([compute_capability])
+if not compute_capabilities:
+    compute_capability, _ = get_nvidia_cc()
+    if compute_capability is not None:
+        compute_capabilities = {compute_capability}
+    else:
+        _, bare_metal_major, _ = get_cuda_bare_metal_version(CUDA_HOME)
+        if int(bare_metal_major) >= 12:
+            compute_capabilities = {(8, 9)}
+        elif int(bare_metal_major) >= 11:
+            compute_capabilities = {(8, 0)}
+        else:
+            compute_capabilities = {(7, 0)}
 
 cc_flag = []
 for major, minor in list(compute_capabilities):
